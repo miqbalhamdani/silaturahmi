@@ -18,8 +18,8 @@ interface FormState {
   birthYear: string;
   deathYear: string;
   bio: string;
-  photoUrl: string; // display only: data URL, blob URL, or signed URL. "" = none
-  photoKey: string; // what persists in server mode: a Storage path. "" = none
+  photoUrl: string; // display only: data URL, blob URL, or /f/<slug>/photo/<name>. "" = none
+  photoKey: string; // what persists in server mode: a key in the photos table. "" = none
   gender: "" | "male" | "female"; // "" = not specified
   relKind: "child" | "spouse";
   relTarget: string;
@@ -130,8 +130,8 @@ export default function AddPersonPanel({ open, editPersonId, onClose, onSaved }:
     setUploading(true);
     setFormError(undefined);
     try {
-      // Local mode returns a data URL; server mode uploads to
-      // Storage and returns the object path to persist.
+      // Local mode returns a data URL; server mode uploads the
+      // photo and returns the key to persist.
       const ref = await uploadPhoto(file);
       set({ photoUrl: ref.photoUrl, photoKey: ref.photoKey ?? "" });
     } catch (err) {

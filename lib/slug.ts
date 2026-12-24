@@ -44,19 +44,20 @@ export function familySlugFor(name: string): string {
   return `${slugify(name)}-${randomSuffix()}`;
 }
 
-/** Storage object path. Family-scoped so purging a family is one prefix delete. */
+/** Key of a new row in the photos table. */
 export function photoPath(familyId: string, ext: string): string {
-  return `families/${familyId}/photos/${randomSuffix(16)}.${ext}`;
+  return photoKeyFor(familyId, `${randomSuffix(16)}.${ext}`);
 }
 
-export function coverPath(familyId: string, ext: string): string {
-  return `families/${familyId}/cover/${randomSuffix(16)}.${ext}`;
+/** The key behind /f/<slug>/photo/<name>. Check it with isMediaKey before use. */
+export function photoKeyFor(familyId: string, name: string): string {
+  return `families/${familyId}/photos/${name}`;
 }
 
 /**
- * True only for an object directly in this family's own folder. Keys arrive
- * from the client and are signed and deleted with the service-role key, so
- * anything else — another family's path, `..` — must never be trusted.
+ * True only for a photo directly in this family's own folder. Keys arrive from
+ * the client and are then served and deleted, so anything else — another
+ * family's path, `..` — must never be trusted.
  */
 export function isMediaKey(key: unknown, familyId: string, folder: "photos" | "cover"): key is string {
   const prefix = `families/${familyId}/${folder}/`;
@@ -75,7 +76,10 @@ const EXT_BY_MIME: Record<string, string> = {
 };
 
 export const ALLOWED_IMAGE_TYPES = Object.keys(EXT_BY_MIME);
+/** The file someone picks. PhotoCropper turns it into a 512 px JPEG before upload. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/** What the server stores. Below the 1 MB Server Action body limit. */
+export const MAX_STORED_BYTES = 900 * 1024;
 
 export function extForMime(mime: string): string | undefined {
   return EXT_BY_MIME[mime];

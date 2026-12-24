@@ -3,8 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Plus, Users } from "lucide-react";
 import Logo from "@/components/Logo";
-import { currentUser } from "@/lib/supabase/server";
-import { serviceClient } from "@/lib/supabase/service";
+import { currentUser } from "@/auth";
+import { sql } from "@/lib/db";
 import { signOut } from "../(auth)/actions";
 
 export const metadata: Metadata = { title: "Your families — Silaturahmi" };
@@ -18,19 +18,11 @@ interface FamilyListRow {
 
 export default async function AppPage() {
   const user = await currentUser();
-  // proxy.ts already redirected, but that check is optimistic by design —
-  // this is the real one.
-  if (!user) redirect("/login");
+  if (!user?.id) redirect("/login");
 
-  const db = serviceClient();
-  const { data } = await db
-    .from("families")
-    .select("id, slug, name, description")
-    .eq("owner_id", user.id)
-    .order("created_at", { ascending: true });
-
-  const families = (data ?? []) as FamilyListRow[];
-  const displayName = (user.user_metadata?.full_name as string | undefined) ?? user.email;
+  const families = await sql<FamilyListRow[]>`
+    select id, slug, name, description from families where owner_id = ${user.id} order by created_at`;
+  const displayName = user.name ?? user.email;
 
   return (
     <main className="h-full overflow-y-auto px-6 py-12">

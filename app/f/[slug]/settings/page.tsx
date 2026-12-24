@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { serviceClient } from "@/lib/supabase/service";
-import { currentUserId } from "@/lib/supabase/server";
+import { currentUserId } from "@/auth";
+import { sql } from "@/lib/db";
 import { findFamilyBySlug } from "@/lib/mappers";
 import SettingsForm from "./settings-form";
 import EditLog, { type EditRow } from "./edit-log";
@@ -17,8 +17,7 @@ export const metadata: Metadata = {
 export default async function SettingsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
 
-  const db = serviceClient();
-  const family = await findFamilyBySlug(db, slug);
+  const family = await findFamilyBySlug(slug);
   if (!family) notFound();
 
   const userId = await currentUserId();
@@ -26,12 +25,10 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
   if (!userId) redirect("/login");
   if (userId !== family.owner_id) notFound();
 
-  const { data } = await db
-    .from("person_edits")
-    .select("id, entity, action, before, after, actor_id, reverted_at, created_at")
-    .eq("family_id", family.id)
-    .order("created_at", { ascending: false })
-    .limit(50);
+  const edits = await sql<EditRow[]>`
+    select id, entity, action, before, after, actor_id, reverted_at, created_at
+      from person_edits where family_id = ${family.id}
+     order by created_at desc, id desc limit 50`;
 
   return (
     <main className="h-full overflow-y-auto px-6 py-12">
@@ -53,7 +50,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
         hasCover={Boolean(family.cover_key)}
       />
 
-      <EditLog slug={slug} rows={(data ?? []) as EditRow[]} />
+      <EditLog slug={slug} rows={[...edits]} />
     </div>
     </main>
   );

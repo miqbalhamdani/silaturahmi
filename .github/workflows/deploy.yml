@@ -1,10 +1,11 @@
 # Build silaturahmi here, then upload it to the server (43.173.53.14): rsync
 # sends only the files that changed, and `release` restarts the site on them.
 # If the new build isn't healthy, the server keeps the old one and this fails.
-# The Supabase keys go into .env.production inside the upload, which `next
-# start` reads on the server; GitHub masks them in this log.
-# Secrets: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
-# SUPABASE_SERVICE_ROLE_KEY, EDIT_ACTOR_SALT, DEPLOY_HOST, DEPLOY_KNOWN_HOSTS, DEPLOY_SSH_KEY.
+# DATABASE_URL (Neon, pooled) and the Auth.js keys go into .env.production inside
+# the upload, which `next start` reads on the server; GitHub masks them in this log.
+# A change to db/schema.sql is applied by hand: npm run db:migrate.
+# Secrets: DATABASE_URL, AUTH_SECRET, AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET,
+# EDIT_ACTOR_SALT, DEPLOY_HOST, DEPLOY_KNOWN_HOSTS, DEPLOY_SSH_KEY.
 name: deploy
 
 on:
@@ -30,23 +31,28 @@ jobs:
           cache: npm
       # Not npm ci: the macOS-made lock lacks Linux-only optional deps (@emnapi) and is out of sync.
       - run: npm install --no-audit --no-fund
+      - run: npm test
       - name: Build
         env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+          AUTH_GOOGLE_ID: ${{ secrets.AUTH_GOOGLE_ID }}
+          AUTH_GOOGLE_SECRET: ${{ secrets.AUTH_GOOGLE_SECRET }}
           EDIT_ACTOR_SALT: ${{ secrets.EDIT_ACTOR_SALT }}
           NEXT_TELEMETRY_DISABLED: 1
         run: |
-          for v in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY EDIT_ACTOR_SALT; do
+          for v in DATABASE_URL AUTH_SECRET AUTH_GOOGLE_ID AUTH_GOOGLE_SECRET EDIT_ACTOR_SALT; do
             [ -n "${!v}" ] || { echo "::error::secret $v is not set"; exit 1; }
           done
           umask 077
           {
-            printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$NEXT_PUBLIC_SUPABASE_URL"
-            printf 'NEXT_PUBLIC_SUPABASE_ANON_KEY=%s\n' "$NEXT_PUBLIC_SUPABASE_ANON_KEY"
-            printf 'SUPABASE_SERVICE_ROLE_KEY=%s\n' "$SUPABASE_SERVICE_ROLE_KEY"
+            printf 'DATABASE_URL=%s\n' "$DATABASE_URL"
+            printf 'AUTH_SECRET=%s\n' "$AUTH_SECRET"
+            printf 'AUTH_GOOGLE_ID=%s\n' "$AUTH_GOOGLE_ID"
+            printf 'AUTH_GOOGLE_SECRET=%s\n' "$AUTH_GOOGLE_SECRET"
             printf 'EDIT_ACTOR_SALT=%s\n' "$EDIT_ACTOR_SALT"
+            echo 'AUTH_URL=https://silaturahmi.jadigampang.com'
+            echo 'AUTH_TRUST_HOST=true'
           } > .env.production
           npx next build
           npm prune --omit=dev --no-audit --no-fund

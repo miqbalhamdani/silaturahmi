@@ -1,17 +1,33 @@
 import type { Metadata } from "next";
-import LoginForm from "./login-form";
+import { redirect } from "next/navigation";
+import { currentUserId } from "@/auth";
+import { GoogleButton } from "../auth-ui";
 
 export const metadata: Metadata = {
   title: "Sign in — Silaturahmi",
 };
 
-// searchParams is a Promise in Next 16. Reading ?error= here rather than with
-// useSearchParams in the client keeps the form out of a Suspense boundary.
 export default async function LoginPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
+  if (await currentUserId()) redirect("/app");
+  // Auth.js puts an error code here; the text is ours, never the query's.
   const { error } = await searchParams;
-  return <LoginForm callbackError={error} />;
+
+  return (
+    <div>
+      <h1 className="font-display text-4xl text-[#2c2418]">Welcome</h1>
+      <p className="mt-3 mb-8 text-[#6b5f4e]">
+        Sign in with your Google account to map your family story. New here? The same button creates your account.
+      </p>
+      <GoogleButton />
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-[#c1694f]">
+          Could not sign in with Google. Try again.
+        </p>
+      )}
+    </div>
+  );
 }

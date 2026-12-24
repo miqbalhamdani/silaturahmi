@@ -85,7 +85,7 @@ export default function SettingsForm({
 
       <p className="text-sm text-muted-foreground">
         {hasCover ? "A cover image is set." : "No cover image yet."} Cover uploads are not wired up
-        yet — the column and Storage bucket exist, the picker does not.
+        yet — the column exists, the picker does not.
       </p>
 
       <button

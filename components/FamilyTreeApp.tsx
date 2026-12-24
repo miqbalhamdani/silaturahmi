@@ -13,10 +13,9 @@ import {
 import { CARD_H, CARD_W, layoutTree } from "@/lib/layout";
 import {
   addPersonAction,
-  createPhotoUploadUrl,
   updatePersonAction,
+  uploadPhotoAction,
 } from "@/lib/actions/family";
-import { browserClient } from "@/lib/supabase/client";
 import AddPersonPanel from "./AddPersonPanel";
 import Canvas, { applyZoom, fitView, type View } from "./Canvas";
 import DetailPanel from "./DetailPanel";
@@ -24,7 +23,6 @@ import MobileBar from "./MobileBar";
 import Toolbar, { type FamilyStats } from "./Toolbar";
 
 const PANEL_W = 352; // matches Panel sm:w-88
-const MEDIA_BUCKET = "family-media";
 
 interface FamilyTreeAppProps {
   initialData: FamilyData;
@@ -105,16 +103,12 @@ export default function FamilyTreeApp({
           return { photoUrl: dataUrl };
         }
 
-        const { path, token } = await createPhotoUploadUrl(familySlug, file.type, file.size);
-        const { error } = await browserClient()
-          .storage.from(MEDIA_BUCKET)
-          .uploadToSignedUrl(path, token, file);
-        // The bucket enforces size and MIME itself, so this catches a real
-        // rejection rather than a guess the client made.
-        if (error) throw new Error(error.message);
+        const body = new FormData();
+        body.set("photo", file);
+        const photoKey = await uploadPhotoAction(familySlug, body);
 
-        // Preview from the local file: instant, and no signed URL to mint.
-        return { photoUrl: URL.createObjectURL(file), photoKey: path };
+        // Preview from the local file: instant, and no request.
+        return { photoUrl: URL.createObjectURL(file), photoKey };
       },
     }),
     [data, familySlug],

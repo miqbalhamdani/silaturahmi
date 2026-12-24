@@ -1,10 +1,15 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Nothing uses next/image: photos are signed Storage URLs in plain <img>.
+  // Nothing uses next/image: photos are /f/<slug>/photo/<name> in plain <img>.
   // Unoptimized turns /_next/image into a 404 instead of a live optimizer.
   images: { unoptimized: true },
   poweredByHeader: false,
+
+  // Google sign-in creates the account too, so there is no register page.
+  async redirects() {
+    return [{ source: "/register", destination: "/login", permanent: false }];
+  },
 
   async headers() {
     return [

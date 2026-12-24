@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+import { currentUserId } from "@/auth";
 import WizardForm from "./wizard-form";
 
 export const metadata: Metadata = { title: "Create a family — Silaturahmi" };
 
-export default function NewFamilyPage() {
+export default async function NewFamilyPage() {
+  if (!(await currentUserId())) redirect("/login");
+
   return (
     <main className="h-full overflow-y-auto px-6 py-12">
       <div className="mx-auto w-full max-w-xl">

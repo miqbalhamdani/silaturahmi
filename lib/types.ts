@@ -4,8 +4,8 @@ export interface Person {
   birthYear: number;
   deathYear?: number; // undefined = living
   bio?: string;
-  photoUrl?: string; // display only: data: URL, blob: URL, or a signed Storage URL
-  photoKey?: string; // what persists: a Storage object path. Absent in local mode.
+  photoUrl?: string; // display only: data: URL, blob: URL, or /f/<slug>/photo/<name>
+  photoKey?: string; // what persists: a key in the photos table. Absent in local mode.
   gender?: "male" | "female"; // undefined = unknown
 }
 
@@ -38,7 +38,7 @@ export interface PersonDraft {
 
 export type PersonPatch = Omit<PersonDraft, "relation">;
 
-// photoUrl is a signed, expiring URL in server mode — writing it back would
+// photoUrl carries the family slug in server mode — writing it back would
 // corrupt photo_key. Uploads return both halves so the form keeps them apart.
 export interface PhotoRef {
   photoUrl: string;

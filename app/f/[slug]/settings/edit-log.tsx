@@ -12,8 +12,8 @@ export interface EditRow {
   before: { name?: string } | null;
   after: { name?: string } | null;
   actor_id: string | null;
-  reverted_at: string | null;
-  created_at: string;
+  reverted_at: Date | null;
+  created_at: Date;
 }
 
 const VERB: Record<string, string> = {
@@ -76,7 +76,7 @@ export default function EditLog({ slug, rows }: { slug: string; rows: EditRow[] 
                     </span>
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {new Date(row.created_at).toLocaleString()}
+                    {row.created_at.toLocaleString()}
                     {row.reverted_at && " · reverted"}
                   </p>
                 </div>

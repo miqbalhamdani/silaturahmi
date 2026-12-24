@@ -1,5 +1,12 @@
 # Supabase Integration — Technical Specification
 
+> **Moved to Neon on 2026-12-24.** The app no longer uses Supabase. The data model,
+> the slug as a capability, the audit log and the write functions below still hold,
+> and now live in `db/schema.sql`. What changed: Google is the only sign-in (Auth.js,
+> `auth.ts`), so §4 is history; photos are rows in `public.photos` served at
+> `/f/<slug>/photo/<name>`, so §7 is history; and only the server connects to the
+> database, so there is no RLS (§8). To run the app, see [setup.md](./setup.md).
+
 Target: turn `silaturahmi` from an in-memory demo into a multi-tenant app with
 owner accounts, unguessable public namespace URLs, and photo storage.
 

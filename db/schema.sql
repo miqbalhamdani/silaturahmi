@@ -1,33 +1,41 @@
--- silaturahmi — initial schema
--- Family tree with owner accounts and unguessable public namespace URLs.
+-- silaturahmi: the whole database, for Neon Postgres.
+-- Family trees with owner accounts and unguessable public namespace URLs.
+--
+-- Safe to run again: `npm run db:migrate` applies this file in one transaction.
+-- Owners are Google accounts; owner_id, created_by and actor_id hold the stable
+-- Google "sub", so there is no users table.
+--
+-- Only the server connects to this database. Holding a family's slug grants view
+-- and edit, and the owner checks live in lib/actions/family.ts.
 --
 -- Read docs/supabase-integration.md for the reasoning behind each decision.
---
--- Creation order matters: people and unions reference each other, so the
--- people -> unions FK is added after unions exists.
+
+set client_min_messages = warning;
 
 -- ---------------------------------------------------------------------------
 -- 1. families
 -- ---------------------------------------------------------------------------
 
-create table public.families (
+create table if not exists public.families (
   id          uuid primary key default gen_random_uuid(),
   slug        text not null unique,
   name        text not null check (length(trim(name)) between 1 and 120),
   description text check (length(description) <= 2000),
   cover_key   text,
-  owner_id    uuid not null references auth.users(id) on delete cascade,
+  owner_id    text not null,
   created_at  timestamptz not null default now(),
-  updated_at  timestamptz not null default now()
+  updated_at  timestamptz not null default now(),
+  constraint families_cover_key_in_family
+    check (cover_key like 'families/' || id::text || '/cover/%'
+           and cover_key not like '%..%')
 );
 
-create index families_owner_id_idx on public.families (owner_id);
+create index if not exists families_owner_id_idx on public.families (owner_id);
 
 comment on column public.families.slug is
   'Namespace URL segment. Holding it grants view AND edit. Rotate to revoke.';
 comment on column public.families.cover_key is
-  'Supabase Storage object path in the private family-media bucket, not a URL. '
-  'Serve via createSignedUrl.';
+  'Key of a cover image in public.photos, not a URL. Nothing writes it yet.';
 
 -- ---------------------------------------------------------------------------
 -- 2. people
@@ -35,7 +43,7 @@ comment on column public.families.cover_key is
 -- Mirrors the Person interface in lib/types.ts. birth_year / death_year are
 -- years, not dates, because that is all the UI captures.
 
-create table public.people (
+create table if not exists public.people (
   id              uuid primary key default gen_random_uuid(),
   family_id       uuid not null references public.families(id) on delete cascade,
   slug            text not null check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
@@ -47,20 +55,23 @@ create table public.people (
   photo_key       text,
   parent_union_id uuid,                      -- FK added in section 3
   sibling_order   int not null default 0,
-  created_by      uuid references auth.users(id) on delete set null,
+  created_by      text,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   constraint people_slug_unique unique (family_id, slug),
+  -- Target for the composite FKs that pin rows to a single family.
+  constraint people_id_family_key unique (id, family_id),
+  -- A key naming another family's photo would be a read (and a delete) of it.
+  -- The app refuses such keys already (isMediaKey in lib/slug.ts).
+  constraint people_photo_key_in_family
+    check (photo_key like 'families/' || family_id::text || '/photos/%'
+           and photo_key not like '%..%'),
   constraint people_death_after_birth
     check (death_year is null or death_year >= birth_year)
 );
 
-create index people_family_id_idx on public.people (family_id);
-create index people_parent_union_idx on public.people (parent_union_id);
-
--- Target for the composite FKs that pin rows to a single family.
-alter table public.people
-  add constraint people_id_family_key unique (id, family_id);
+create index if not exists people_family_id_idx on public.people (family_id);
+create index if not exists people_parent_union_idx on public.people (parent_union_id);
 
 comment on column public.people.slug is
   'Name-derived, unique per family. Feeds the ?person= share link.';
@@ -69,7 +80,7 @@ comment on column public.people.gender is
   'NULL = unknown, matching `gender?: "male" | "female"` in lib/types.ts. A CHECK '
   'rather than an enum: widening a CHECK is a one-line alter, widening an enum is not.';
 comment on column public.people.photo_key is
-  'Supabase Storage object path in the private family-media bucket. NULL renders '
+  'Key in public.photos, served at /f/<slug>/photo/<name>. NULL renders '
   'initials, per the existing onError fallback in DetailPanel.tsx.';
 comment on column public.people.parent_union_id is
   'The union this person is a child of. NULL = no recorded parents.';
@@ -87,15 +98,16 @@ comment on column public.people.created_by is 'NULL = created anonymously via th
 -- partner_a / partner_b are ordinal, not roles: they preserve the left/right
 -- render order that Union.partners: [string, string] encodes today.
 
-create table public.unions (
+create table if not exists public.unions (
   id           uuid primary key default gen_random_uuid(),
   family_id    uuid not null references public.families(id) on delete cascade,
   partner_a    uuid not null,
   partner_b    uuid,                          -- nullable: single-parent lines
   married_year smallint check (married_year between 1200 and 2200),
-  created_by   uuid references auth.users(id) on delete set null,
+  created_by   text,
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now(),
+  constraint unions_id_family_key unique (id, family_id),
   constraint unions_distinct_partners
     check (partner_b is null or partner_a <> partner_b),
   -- Composite FKs: a partner must belong to the same family as the union.
@@ -106,31 +118,36 @@ create table public.unions (
     references public.people (id, family_id) on delete cascade
 );
 
-create index unions_family_id_idx on public.unions (family_id);
-create index unions_partner_a_idx on public.unions (partner_a);
-create index unions_partner_b_idx on public.unions (partner_b);
-
-alter table public.unions
-  add constraint unions_id_family_key unique (id, family_id);
+create index if not exists unions_family_id_idx on public.unions (family_id);
+create index if not exists unions_partner_a_idx on public.unions (partner_a);
+create index if not exists unions_partner_b_idx on public.unions (partner_b);
 
 -- One union per unordered pair.
-create unique index unions_pair_uniq on public.unions (
+create unique index if not exists unions_pair_uniq on public.unions (
   family_id,
   least(partner_a, coalesce(partner_b, partner_a)),
   greatest(partner_a, coalesce(partner_b, partner_a))
 );
 
--- Close the people -> unions cycle, same-family enforced.
-alter table public.people
-  add constraint people_parent_union_fk
-  foreign key (parent_union_id, family_id)
-  references public.unions (id, family_id) on delete set null;
+-- Close the people -> unions cycle, same-family enforced. Only parent_union_id
+-- is cleared: a bare "set null" would clear family_id too, which is NOT NULL,
+-- and deleting anyone who has a spouse and children would fail.
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'people_parent_union_fk') then
+    alter table public.people
+      add constraint people_parent_union_fk
+      foreign key (parent_union_id, family_id)
+      references public.unions (id, family_id) on delete set null (parent_union_id);
+  end if;
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- 4. person_edits — audit log
 -- ---------------------------------------------------------------------------
 
-create table public.person_edits (
+create table if not exists public.person_edits (
   id          bigint generated always as identity primary key,
   -- No FK on family_id, deliberately. A family delete cascades the parent row
   -- away before its children delete, so an FK here would make the audit insert
@@ -142,15 +159,15 @@ create table public.person_edits (
   action      text not null check (action in ('insert', 'update', 'delete', 'revert')),
   before      jsonb,                   -- NULL on insert
   after       jsonb,                   -- NULL on delete
-  actor_id    uuid references auth.users(id) on delete set null,
+  actor_id    text,
   actor_hash  text,
   reverted_at timestamptz,
   created_at  timestamptz not null default now()
 );
 
-create index person_edits_family_created_idx
+create index if not exists person_edits_family_created_idx
   on public.person_edits (family_id, created_at desc);
-create index person_edits_throttle_idx
+create index if not exists person_edits_throttle_idx
   on public.person_edits (family_id, actor_hash, created_at desc);
 
 comment on column public.person_edits.actor_id is 'NULL = anonymous slug holder.';
@@ -159,7 +176,28 @@ comment on column public.person_edits.actor_hash is
   'without storing a raw IP.';
 
 -- ---------------------------------------------------------------------------
--- 5. Triggers
+-- 5. photos
+-- ---------------------------------------------------------------------------
+-- The browser crops every photo to a 512 px JPEG (about 100 KB) before upload,
+-- so the bytes live here instead of in a separate object store.
+--
+-- ponytail: 1 GB of Neon free storage is about 10,000 photos. Move the bytes to
+-- a private R2 bucket if that ever gets close; the key column stays the same.
+
+create table if not exists public.photos (
+  key        text primary key,
+  family_id  uuid not null references public.families(id) on delete cascade,
+  mime       text not null check (mime in ('image/jpeg', 'image/png', 'image/webp')),
+  bytes      bytea not null check (octet_length(bytes) between 1 and 1048576),
+  created_at timestamptz not null default now(),
+  constraint photos_key_in_family
+    check (key like 'families/' || family_id::text || '/%' and key not like '%..%')
+);
+
+create index if not exists photos_family_id_idx on public.photos (family_id);
+
+-- ---------------------------------------------------------------------------
+-- 6. Triggers
 -- ---------------------------------------------------------------------------
 
 create or replace function public.touch_updated_at()
@@ -172,11 +210,11 @@ begin
 end;
 $$;
 
-create trigger families_touch before update on public.families
+create or replace trigger families_touch before update on public.families
   for each row execute function public.touch_updated_at();
-create trigger people_touch before update on public.people
+create or replace trigger people_touch before update on public.people
   for each row execute function public.touch_updated_at();
-create trigger unions_touch before update on public.unions
+create or replace trigger unions_touch before update on public.unions
   for each row execute function public.touch_updated_at();
 
 -- Cycle guard -----------------------------------------------------------------
@@ -224,20 +262,19 @@ begin
 end;
 $$;
 
-create trigger people_no_cycle
+create or replace trigger people_no_cycle
   before insert or update of parent_union_id on public.people
   for each row execute function public.assert_no_ancestor_cycle();
 
 -- Audit -----------------------------------------------------------------------
 -- Attached to the tables rather than called from the app, so no write path can
 -- forget to log. Actor comes from transaction-local settings that the app_*
--- RPCs below populate; a direct service-role write is still logged, just with a
--- NULL actor.
+-- functions below populate; any other write is still logged, just with a NULL
+-- actor.
 
 create or replace function public.audit_row()
 returns trigger
 language plpgsql
-security definer
 set search_path = ''
 as $$
 declare
@@ -271,33 +308,33 @@ begin
     lower(tg_op),
     v_before,
     v_after,
-    nullif(current_setting('app.actor_id', true), '')::uuid,
+    nullif(current_setting('app.actor_id', true), ''),
     nullif(current_setting('app.actor_hash', true), '')
   );
   return null;
 end;
 $$;
 
-create trigger families_audit after insert or update or delete on public.families
+create or replace trigger families_audit after insert or update or delete on public.families
   for each row execute function public.audit_row('family');
-create trigger people_audit after insert or update or delete on public.people
+create or replace trigger people_audit after insert or update or delete on public.people
   for each row execute function public.audit_row('person');
-create trigger unions_audit after insert or update or delete on public.unions
+create or replace trigger unions_audit after insert or update or delete on public.unions
   for each row execute function public.audit_row('union');
 
 -- ---------------------------------------------------------------------------
--- 6. Write RPCs
+-- 7. Write functions
 -- ---------------------------------------------------------------------------
--- PostgREST runs one RPC call in one transaction, so setting the actor and
--- doing the write must happen in a single call. These also own the checks that
+-- The actor setting lasts one transaction, so setting it and doing the write
+-- happen in a single call. These also own the checks that
 -- must not race under concurrent anonymous editors.
 
-create or replace function public.app_set_actor(p_actor_id uuid, p_actor_hash text)
+create or replace function public.app_set_actor(p_actor_id text, p_actor_hash text)
 returns void
 language sql
 as $$
   select
-    set_config('app.actor_id',   coalesce(p_actor_id::text, ''), true),
+    set_config('app.actor_id',   coalesce(p_actor_id, ''), true),
     set_config('app.actor_hash', coalesce(p_actor_hash,     ''), true);
   select null::void;
 $$;
@@ -316,12 +353,11 @@ create or replace function public.app_add_person(
   p_photo_key  text,
   p_rel_kind   text,
   p_rel_target uuid,
-  p_actor_id   uuid   default null,
+  p_actor_id   text   default null,
   p_actor_hash text   default null
 )
 returns public.people
 language plpgsql
-security definer
 set search_path = ''
 as $$
 declare
@@ -401,12 +437,11 @@ create or replace function public.app_update_person(
   p_bio        text,
   p_gender     text,
   p_photo_key  text,
-  p_actor_id   uuid default null,
+  p_actor_id   text default null,
   p_actor_hash text default null
 )
 returns public.people
 language plpgsql
-security definer
 set search_path = ''
 as $$
 declare
@@ -433,61 +468,110 @@ begin
 end;
 $$;
 
--- Only the server (service role) may call these. Anonymous traffic reaches them
--- through a Server Action that has already validated the family slug.
-revoke execute on function public.app_set_actor(uuid, text) from public, anon, authenticated;
-revoke execute on function public.app_add_person(uuid, text, text, smallint, smallint, text, text, text, text, uuid, uuid, text) from public, anon, authenticated;
-revoke execute on function public.app_update_person(uuid, text, smallint, smallint, text, text, text, uuid, text) from public, anon, authenticated;
+-- Owner-only functions behind /f/[slug]/settings ------------------------------
 
--- ---------------------------------------------------------------------------
--- 7. Row Level Security
--- ---------------------------------------------------------------------------
--- The anon role gets no policies at all: default-deny. Public traffic never
--- reaches Postgres except through a service-role Server Action that has already
--- checked the slug, because RLS cannot see a URL.
---
--- A leaked NEXT_PUBLIC_SUPABASE_ANON_KEY therefore exposes zero family data.
-
-alter table public.families     enable row level security;
-alter table public.people       enable row level security;
-alter table public.unions       enable row level security;
-alter table public.person_edits enable row level security;
-
--- security definer + an empty search_path is mandatory: a mutable search_path
--- on a definer function is a privilege-escalation path.
-create or replace function public.is_family_owner(fid uuid)
-returns boolean
-language sql
-security definer
-stable
+create or replace function public.app_delete_person(
+  p_person_id  uuid,
+  p_actor_id   text default null,
+  p_actor_hash text default null
+)
+returns void
+language plpgsql
 set search_path = ''
 as $$
-  select exists (
-    select 1 from public.families f
-     where f.id = fid
-       and f.owner_id = (select auth.uid())
-  );
+begin
+  perform public.app_set_actor(p_actor_id, p_actor_hash);
+
+  -- Unions referencing this person cascade via unions_partner_*_fk, and any
+  -- children of those unions have parent_union_id set to null rather than
+  -- being deleted — losing a grandparent must not delete the grandchildren.
+  delete from public.people where id = p_person_id;
+
+  if not found then
+    raise exception 'person % not found', p_person_id
+      using errcode = 'no_data_found';
+  end if;
+end;
 $$;
 
--- (select auth.uid()) rather than bare auth.uid(): the subquery form is
--- evaluated once as an InitPlan instead of once per row.
+/*
+ * Revert one audit entry by writing its `before` snapshot back over the row.
+ *
+ * Only people and unions are revertible: `families` rows carry the slug, and
+ * silently restoring an old slug through the edit log would resurrect a URL the
+ * owner deliberately rotated away.
+ */
+create or replace function public.app_revert_edit(
+  p_edit_id    bigint,
+  p_actor_id   text default null,
+  p_actor_hash text default null
+)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_edit public.person_edits;
+begin
+  perform public.app_set_actor(p_actor_id, p_actor_hash);
 
-create policy families_owner_all on public.families
-  for all to authenticated
-  using (owner_id = (select auth.uid()))
-  with check (owner_id = (select auth.uid()));
+  select * into v_edit from public.person_edits where id = p_edit_id for update;
+  if not found then
+    raise exception 'edit % not found', p_edit_id using errcode = 'no_data_found';
+  end if;
+  if v_edit.reverted_at is not null then
+    raise exception 'edit % is already reverted', p_edit_id using errcode = 'invalid_parameter_value';
+  end if;
+  if v_edit.entity not in ('person', 'union') then
+    raise exception 'only person and union edits can be reverted'
+      using errcode = 'invalid_parameter_value';
+  end if;
 
-create policy people_owner_all on public.people
-  for all to authenticated
-  using (public.is_family_owner(family_id))
-  with check (public.is_family_owner(family_id));
+  if v_edit.action = 'insert' then
+    -- undo a create by deleting the row it made
+    if v_edit.entity = 'person' then
+      delete from public.people where id = v_edit.entity_id;
+    else
+      delete from public.unions where id = v_edit.entity_id;
+    end if;
 
-create policy unions_owner_all on public.unions
-  for all to authenticated
-  using (public.is_family_owner(family_id))
-  with check (public.is_family_owner(family_id));
+  elsif v_edit.action = 'delete' then
+    -- undo a delete by re-inserting the snapshot
+    if v_edit.entity = 'person' then
+      insert into public.people select * from jsonb_populate_record(null::public.people, v_edit.before);
+    else
+      insert into public.unions select * from jsonb_populate_record(null::public.unions, v_edit.before);
+    end if;
 
--- History is append-only from the app's perspective; reverts write new rows.
-create policy person_edits_owner_read on public.person_edits
-  for select to authenticated
-  using (public.is_family_owner(family_id));
+  elsif v_edit.action = 'update' then
+    if v_edit.entity = 'person' then
+      update public.people p
+         set name            = b.name,
+             birth_year      = b.birth_year,
+             death_year      = b.death_year,
+             bio             = b.bio,
+             gender          = b.gender,
+             photo_key       = b.photo_key,
+             parent_union_id = b.parent_union_id,
+             sibling_order   = b.sibling_order
+        from jsonb_populate_record(null::public.people, v_edit.before) b
+       where p.id = v_edit.entity_id;
+    else
+      update public.unions u
+         set partner_a    = b.partner_a,
+             partner_b    = b.partner_b,
+             married_year = b.married_year
+        from jsonb_populate_record(null::public.unions, v_edit.before) b
+       where u.id = v_edit.entity_id;
+    end if;
+
+  else
+    raise exception 'cannot revert a % entry', v_edit.action
+      using errcode = 'invalid_parameter_value';
+  end if;
+
+  -- History is append-only: mark the entry, never delete it. The write above
+  -- fired the audit trigger, so the revert itself is recorded too.
+  update public.person_edits set reverted_at = now() where id = p_edit_id;
+end;
+$$;
