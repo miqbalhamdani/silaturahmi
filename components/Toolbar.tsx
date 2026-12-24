@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import {
   ChevronDown,
   Maximize,
@@ -29,6 +29,8 @@ interface ToolbarProps {
   familySlug?: string;
   isOwner?: boolean;
   stats: FamilyStats;
+  overviewOpen: boolean;
+  onOverviewOpenChange: (open: boolean) => void;
   scale: number;
   dark: boolean;
   onToggleDark: () => void;
@@ -41,17 +43,16 @@ interface ToolbarProps {
 const iconBtn =
   "flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-200 hover:bg-primary/10 hover:text-foreground";
 
-export default function Toolbar({ familyName, familySlug, isOwner = false, stats, scale, dark, onToggleDark, onZoom, onFit, onJumpTo, onAdd }: ToolbarProps) {
-  const [overviewOpen, setOverviewOpen] = useState(false);
+export default function Toolbar({ familyName, familySlug, isOwner = false, stats, overviewOpen, onOverviewOpenChange, scale, dark, onToggleDark, onZoom, onFit, onJumpTo, onAdd }: ToolbarProps) {
   const overviewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!overviewOpen) return;
     const onDown = (e: PointerEvent) => {
-      if (!overviewRef.current?.contains(e.target as Node)) setOverviewOpen(false);
+      if (!overviewRef.current?.contains(e.target as Node)) onOverviewOpenChange(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOverviewOpen(false);
+      if (e.key === "Escape") onOverviewOpenChange(false);
     };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
@@ -59,7 +60,7 @@ export default function Toolbar({ familyName, familySlug, isOwner = false, stats
       document.removeEventListener("pointerdown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [overviewOpen]);
+  }, [overviewOpen, onOverviewOpenChange]);
 
   const rows: [string, number][] = [
     ["Family Members", stats.members],
@@ -75,7 +76,7 @@ export default function Toolbar({ familyName, familySlug, isOwner = false, stats
           type="button"
           aria-expanded={overviewOpen}
           aria-label="Family overview"
-          onClick={() => setOverviewOpen((o) => !o)}
+          onClick={() => onOverviewOpenChange(!overviewOpen)}
           className="flex items-center gap-2.5 rounded-xl border border-border bg-surface/90 py-2 pr-3 pl-3 text-left shadow-card backdrop-blur transition-colors duration-150 hover:bg-surface"
         >
           <LogoMark className="size-7 shrink-0 text-primary" />

@@ -7,10 +7,11 @@ import { useFamily } from "@/lib/family";
 interface SearchBoxProps {
   id: string;
   dropUp?: boolean;
+  autoFocus?: boolean;
   onJumpTo: (personId: string) => void;
 }
 
-export default function SearchBox({ id, dropUp, onJumpTo }: SearchBoxProps) {
+export default function SearchBox({ id, dropUp, autoFocus, onJumpTo }: SearchBoxProps) {
   const { people } = useFamily();
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
@@ -31,12 +32,13 @@ export default function SearchBox({ id, dropUp, onJumpTo }: SearchBoxProps) {
       <input
         id={id}
         type="search"
+        autoFocus={autoFocus}
         placeholder="Find a family member…"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onFocus={() => setFocused(true)}
         onBlur={() => setTimeout(() => setFocused(false), 150)}
-        className="h-11 w-full rounded-xl border border-border bg-background pr-3 pl-9 text-sm placeholder:text-muted-foreground"
+        className="h-11 w-full rounded-xl border border-border bg-background pr-3 pl-9 text-base sm:text-sm placeholder:text-muted-foreground"
       />
       {matches.length > 0 && (
         <ul

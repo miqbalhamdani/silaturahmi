@@ -21,6 +21,7 @@ import Canvas, { applyZoom, firstGenerationView, fitView, type View } from "./Ca
 import DetailPanel from "./DetailPanel";
 import MobileBar from "./MobileBar";
 import Toolbar, { type FamilyStats } from "./Toolbar";
+import { useBackToClose } from "./useBackToClose";
 
 const PANEL_W = 352; // matches Panel sm:w-88
 
@@ -50,6 +51,9 @@ export default function FamilyTreeApp({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false); // phones only
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  useBackToClose(selectedId !== null || addOpen || editId !== null || searchOpen || overviewOpen);
   const [pendingFocus, setPendingFocus] = useState<string | null>(null);
   const [animating, setAnimating] = useState(false);
   const [dark, setDark] = useState(false);
@@ -158,6 +162,7 @@ export default function FamilyTreeApp({
       if (!el || !pos) return;
       setAddOpen(false);
       setEditId(null);
+      setSearchOpen(false);
       setSelectedId(personId);
       // ≥sm the detail panel covers the right edge — center in the space left
       // of it. On phones the modal is full-screen, so center in the whole
@@ -213,6 +218,7 @@ export default function FamilyTreeApp({
   function openAdd() {
     setSelectedId(null);
     setEditId(null);
+    setSearchOpen(false);
     setAddOpen(true);
   }
 
@@ -254,6 +260,8 @@ export default function FamilyTreeApp({
           familySlug={familySlug}
           isOwner={isOwner}
           stats={stats}
+          overviewOpen={overviewOpen}
+          onOverviewOpenChange={setOverviewOpen}
           scale={view.scale}
           dark={dark}
           onToggleDark={toggleDark}
@@ -263,9 +271,8 @@ export default function FamilyTreeApp({
           onAdd={openAdd}
         />
         <MobileBar
-          familyName={familyName}
-          dark={dark}
-          onToggleDark={toggleDark}
+          searchOpen={searchOpen}
+          onSearchOpenChange={setSearchOpen}
           onZoom={onZoom}
           onFit={onFit}
           onJumpTo={jumpTo}

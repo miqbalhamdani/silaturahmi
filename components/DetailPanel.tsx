@@ -88,7 +88,7 @@ export default function DetailPanel({ personId, onClose, onJumpTo, onEdit }: Det
               type="button"
               aria-label="Close details"
               onClick={onClose}
-              className="absolute top-3 right-3 rounded-lg bg-surface/80 p-2 text-foreground backdrop-blur transition-colors duration-150 hover:bg-surface"
+              className="absolute top-3 right-3 flex size-11 items-center justify-center rounded-lg bg-surface/80 text-foreground backdrop-blur transition-colors duration-150 hover:bg-surface"
             >
               <X className="size-5" />
             </button>

@@ -62,8 +62,9 @@ function validate(f: FormState, isEdit: boolean): Record<string, string> {
   return errors;
 }
 
+// 16px on phones: iOS zooms the whole page into a field with smaller text.
 const inputCls =
-  "h-11 w-full rounded-xl border border-border bg-background px-3 text-sm placeholder:text-muted-foreground aria-[invalid=true]:border-accent";
+  "h-11 w-full rounded-xl border border-border bg-background px-3 text-base sm:text-sm placeholder:text-muted-foreground aria-[invalid=true]:border-accent";
 const labelCls = "mb-1.5 block text-sm font-medium";
 
 function FieldError({ id, message }: { id: string; message?: string }) {
@@ -216,9 +217,9 @@ export default function AddPersonPanel({ open, editPersonId, onClose, onSaved }:
         </h2>
         <button
           type="button"
-          aria-label="Close add person form"
+          aria-label={editing ? "Close edit form" : "Close add person form"}
           onClick={onClose}
-          className="rounded-lg p-2 text-muted-foreground transition-colors duration-150 hover:bg-primary/10 hover:text-foreground"
+          className="-mr-2 flex size-11 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-primary/10 hover:text-foreground"
         >
           <X className="size-5" />
         </button>
@@ -432,7 +433,7 @@ export default function AddPersonPanel({ open, editPersonId, onClose, onSaved }:
           <textarea
             id="add-bio"
             rows={3}
-            className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm placeholder:text-muted-foreground"
+            className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-base sm:text-sm placeholder:text-muted-foreground"
             value={form.bio}
             onChange={(e) => set({ bio: e.target.value })}
             placeholder="A sentence about this person…"
