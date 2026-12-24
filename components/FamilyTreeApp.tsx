@@ -194,6 +194,12 @@ export default function FamilyTreeApp({
     jumpTo(initialPersonSlug);
   }, [layout, initialPersonSlug, jumpTo]);
 
+  // Stable, so moving the canvas does not render every card again.
+  const onSelect = useCallback((id: string | null) => {
+    if (id) setAddOpen(false);
+    setSelectedId(id);
+  }, []);
+
   function onFit() {
     const el = viewportRef.current;
     if (el) animateTo(fitView(layout.bounds, el.clientWidth, el.clientHeight));
@@ -240,10 +246,7 @@ export default function FamilyTreeApp({
           animating={animating}
           onUserInteract={stopAnimating}
           selectedId={selectedId}
-          onSelect={(id) => {
-            if (id) setAddOpen(false);
-            setSelectedId(id);
-          }}
+          onSelect={onSelect}
           viewportRef={viewportRef}
         />
         <Toolbar

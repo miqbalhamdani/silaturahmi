@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { memo, useCallback, useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { CARD_H, CARD_W, type TreeLayout } from "@/lib/layout";
 import PersonCard from "./PersonCard";
 
@@ -57,6 +57,50 @@ export function firstGenerationView(layout: TreeLayout, vw: number, vh: number):
   };
 }
 
+/**
+ * Everything that does not change while panning. Memoised: a move only updates
+ * the transform around it, instead of rendering every card on every frame.
+ */
+const Tree = memo(function Tree({
+  layout,
+  selectedId,
+  onSelect,
+}: Pick<CanvasProps, "layout" | "selectedId" | "onSelect">) {
+  return (
+    <>
+      <svg
+        className="absolute top-0 left-0 overflow-visible"
+        width={Math.max(1, layout.bounds.w)}
+        height={Math.max(1, layout.bounds.h)}
+        aria-hidden
+      >
+        {layout.childEdges.map((d, i) => (
+          <path key={`c${i}`} d={d} fill="none" stroke="var(--connector)" strokeWidth={1.5} />
+        ))}
+        {layout.coupleEdges.map((d, i) => (
+          <path key={`m${i}`} d={d} fill="none" stroke="var(--connector)" strokeWidth={2.5} />
+        ))}
+      </svg>
+      {[...layout.positions.entries()].map(([id, pos]) => (
+        <PersonCard
+          key={id}
+          personId={id}
+          pos={pos}
+          width={CARD_W}
+          height={CARD_H}
+          selected={id === selectedId}
+          onSelect={onSelect}
+        />
+      ))}
+    </>
+  );
+});
+
+const onCard = (target: EventTarget) => (target as Element).closest("[data-person-id]") !== null;
+
+const DRAG_SLOP = 5; // px: less than this is a tap
+const MAX_DOT = 24 * MAX_SCALE;
+
 interface CanvasProps {
   layout: TreeLayout;
   view: View;
@@ -80,6 +124,20 @@ export default function Canvas({
 }: CanvasProps) {
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: number } | null>(null);
+  const dragged = useRef(false); // the last press was a drag, so its click is not a tap
+  const treeRef = useRef<HTMLDivElement>(null);
+  const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  // While moving, the tree gets its own layer: a frame then shifts pixels
+  // instead of repainting cards and shadows. Released when the movement stops,
+  // so text is drawn sharp again at the new zoom.
+  const markMoving = useCallback(() => {
+    if (treeRef.current) treeRef.current.style.willChange = "transform";
+    clearTimeout(idleTimer.current);
+    idleTimer.current = setTimeout(() => {
+      if (treeRef.current) treeRef.current.style.willChange = "";
+    }, 200);
+  }, []);
 
   // wheel must be a native non-passive listener — React's root wheel
   // listener is passive, so preventDefault in onWheel is ignored
@@ -89,17 +147,21 @@ export default function Canvas({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       onUserInteract();
+      markMoving();
       const rect = el.getBoundingClientRect();
       const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002));
       setView((v) => applyZoom(v, e.clientX - rect.left, e.clientY - rect.top, factor));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [setView, onUserInteract, viewportRef]);
+  }, [setView, onUserInteract, viewportRef, markMoving]);
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     onUserInteract();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    dragged.current = false;
+    // Capturing right away would send a card's click to the canvas; a press on
+    // a card is captured once it turns into a drag.
+    if (!onCard(e.target)) e.currentTarget.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 1)
       drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: 0 };
@@ -110,6 +172,7 @@ export default function Canvas({
     const prev = pointers.current.get(e.pointerId);
     if (!prev) return;
     const pts = pointers.current;
+    markMoving();
 
     if (pts.size === 2) {
       const [a, b] = [...pts.values()];
@@ -125,6 +188,10 @@ export default function Canvas({
     } else if (drag.current) {
       const d = drag.current;
       d.moved = Math.max(d.moved, Math.hypot(e.clientX - d.x, e.clientY - d.y));
+      if (d.moved >= DRAG_SLOP) {
+        dragged.current = true;
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.setPointerCapture(e.pointerId);
+      }
       setView((v) => ({ ...v, x: d.vx + e.clientX - d.x, y: d.vy + e.clientY - d.y }));
     }
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -132,11 +199,12 @@ export default function Canvas({
 
   function onPointerUp(e: React.PointerEvent<HTMLDivElement>) {
     pointers.current.delete(e.pointerId);
-    if (drag.current && drag.current.moved < 5) onSelect(null); // background click
+    if (drag.current && drag.current.moved < DRAG_SLOP && !onCard(e.target)) onSelect(null); // background click
     drag.current = null;
   }
 
   const dot = 24 * view.scale;
+  const dotShift = (v: number) => (((v + MAX_DOT) % dot) + dot) % dot;
 
   return (
     <div
@@ -146,43 +214,30 @@ export default function Canvas({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      style={{
-        backgroundImage: "radial-gradient(var(--border) 1.5px, transparent 1.5px)",
-        backgroundSize: `${dot}px ${dot}px`,
-        backgroundPosition: `${view.x}px ${view.y}px`,
+      onClickCapture={(e) => {
+        if (dragged.current && e.detail > 0) e.stopPropagation(); // detail 0 = keyboard
       }}
     >
+      {/* Moved with a transform: shifting background-position repaints the whole screen. */}
       <div
+        aria-hidden
+        className="pointer-events-none absolute will-change-transform"
+        style={{
+          inset: -MAX_DOT,
+          backgroundImage: "radial-gradient(var(--border) 1.5px, transparent 1.5px)",
+          backgroundSize: `${dot}px ${dot}px`,
+          transform: `translate(${dotShift(view.x)}px, ${dotShift(view.y)}px)`,
+        }}
+      />
+      <div
+        ref={treeRef}
         className="absolute top-0 left-0 origin-top-left"
         style={{
           transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
           transition: animating ? "transform 250ms ease-out" : "none",
         }}
       >
-        <svg
-          className="absolute top-0 left-0 overflow-visible"
-          width={Math.max(1, layout.bounds.w)}
-          height={Math.max(1, layout.bounds.h)}
-          aria-hidden
-        >
-          {layout.childEdges.map((d, i) => (
-            <path key={`c${i}`} d={d} fill="none" stroke="var(--connector)" strokeWidth={1.5} />
-          ))}
-          {layout.coupleEdges.map((d, i) => (
-            <path key={`m${i}`} d={d} fill="none" stroke="var(--connector)" strokeWidth={2.5} />
-          ))}
-        </svg>
-        {[...layout.positions.entries()].map(([id, pos]) => (
-          <PersonCard
-            key={id}
-            personId={id}
-            pos={pos}
-            width={CARD_W}
-            height={CARD_H}
-            selected={id === selectedId}
-            onSelect={onSelect}
-          />
-        ))}
+        <Tree layout={layout} selectedId={selectedId} onSelect={onSelect} />
       </div>
     </div>
   );

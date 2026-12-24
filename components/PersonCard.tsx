@@ -28,7 +28,6 @@ export default function PersonCard({ personId, pos, width, height, selected, onS
       type="button"
       aria-pressed={selected}
       data-person-id={personId}
-      onPointerDown={(e) => e.stopPropagation()}
       onClick={() => onSelect(personId)}
       className={`absolute flex items-center gap-3 rounded-xl border bg-surface px-3.5 text-left transition-[box-shadow,border-color,transform] duration-200 hover:-translate-y-0.5 hover:shadow-card-raised ${
         selected
@@ -42,6 +41,7 @@ export default function PersonCard({ personId, pos, width, height, selected, onS
           src={photo}
           alt="" // decorative: the name sits right beside it
           loading="lazy"
+          draggable={false} // or a mouse drag picks up the photo instead of the tree
           className="size-11 shrink-0 rounded-full border border-border object-cover"
           onError={() => setImgFailed(true)}
         />
