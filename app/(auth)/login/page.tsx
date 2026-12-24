@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUserId } from "@/auth";
 import { GoogleButton } from "../auth-ui";
@@ -28,6 +29,9 @@ export default async function LoginPage({
           Could not sign in with Google. Try again.
         </p>
       )}
+      <Link href="/privacy" className="mt-6 inline-block text-sm text-[#6b5f4e] underline underline-offset-4">
+        Privacy policy
+      </Link>
     </div>
   );
 }
