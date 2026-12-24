@@ -42,6 +42,21 @@ export function fitView(bounds: TreeLayout["bounds"], vw: number, vh: number): V
   };
 }
 
+/** Opening view: generation 1 at reading size, near the top so its descendants show below. */
+export function firstGenerationView(layout: TreeLayout, vw: number, vh: number): View {
+  const first = [...layout.positions.values()].filter((p) => p.gen === 0);
+  if (first.length === 0) return fitView(layout.bounds, vw, vh);
+  const PAD = 24;
+  const left = Math.min(...first.map((p) => p.x));
+  const right = Math.max(...first.map((p) => p.x + CARD_W));
+  const scale = clamp((vw - PAD * 2) / (right - left), 0.5, 1);
+  return {
+    scale,
+    x: vw / 2 - ((left + right) / 2) * scale,
+    y: Math.max(96, vh * 0.18) - Math.min(...first.map((p) => p.y)) * scale,
+  };
+}
+
 interface CanvasProps {
   layout: TreeLayout;
   view: View;

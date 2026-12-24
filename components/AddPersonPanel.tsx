@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ImagePlus, X } from "lucide-react";
 import { unmarriedPeople, useFamily, type PersonDraft } from "@/lib/family";
+import Combobox, { type ComboboxOption } from "./Combobox";
 import Panel from "./Panel";
 import PhotoCropper from "./PhotoCropper";
 
@@ -40,7 +41,6 @@ const FIELD_IDS: Record<string, string> = {
   name: "add-name",
   birthYear: "add-birth",
   deathYear: "add-death",
-  gender: "add-gender",
   relTarget: "add-rel-target",
 };
 const NOW = new Date().getFullYear();
@@ -57,7 +57,6 @@ function validate(f: FormState, isEdit: boolean): Record<string, string> {
     if (!Number.isInteger(death) || death > NOW) errors.deathYear = `Enter a year up to ${NOW}.`;
     else if (!errors.birthYear && death < birth) errors.deathYear = "Death year can't be before birth year.";
   }
-  if (!f.gender) errors.gender = "Choose Male or Female.";
   if (!isEdit && !f.relTarget)
     errors.relTarget = f.relKind === "child" ? "Choose a couple." : "Choose a member.";
   return errors;
@@ -114,6 +113,21 @@ export default function AddPersonPanel({ open, editPersonId, onClose, onSaved }:
   }, [open, editPersonId]);
 
   const singles = unmarriedPeople({ people, unions });
+  // Oldest first, so the list starts at the top of the tree.
+  const relOptions: ComboboxOption[] =
+    form.relKind === "child"
+      ? unions
+          .map((u) => u.partners.map((id) => peopleById.get(id)))
+          .map((couple, i) => ({
+            value: unions[i].id,
+            label: couple.map((p) => p?.name).join(" & "),
+            // The younger partner: an unknown year entered as 1900 must not jump the list.
+            born: Math.max(...couple.map((p) => p?.birthYear ?? 0)),
+          }))
+          .sort((a, b) => a.born - b.born)
+      : [...singles]
+          .sort((a, b) => a.birthYear - b.birthYear)
+          .map((p) => ({ value: p.id, label: p.name, hint: `b. ${p.birthYear}` }));
   const errors = validate(form, !!editing);
   const show = (f: string) => Boolean(errors[f] && (touched[f] || submitted));
 
@@ -145,7 +159,7 @@ export default function AddPersonPanel({ open, editPersonId, onClose, onSaved }:
     e.preventDefault();
     setSubmitted(true);
     setFormError(undefined);
-    const firstInvalid = ["name", "birthYear", "deathYear", "gender", "relTarget"].find(
+    const firstInvalid = ["name", "birthYear", "deathYear", "relTarget"].find(
       (f) => errors[f],
     );
     if (firstInvalid) {
@@ -321,16 +335,15 @@ export default function AddPersonPanel({ open, editPersonId, onClose, onSaved }:
         </div>
 
         <fieldset>
-          <legend className={labelCls}>
-            Gender <span aria-hidden className="text-accent">*</span>
-          </legend>
-          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-describedby="add-gender-error">
+          <legend className={labelCls}>Gender</legend>
+          <div className="grid grid-cols-3 gap-2" role="radiogroup">
             {(
               [
                 ["male", "Male"],
                 ["female", "Female"],
+                ["", "Not sure"],
               ] as const
-            ).map(([value, label], i) => (
+            ).map(([value, label]) => (
               <label
                 key={value}
                 className={`flex h-11 cursor-pointer items-center justify-center rounded-xl border text-sm font-medium transition-colors duration-150 ${
@@ -342,7 +355,6 @@ export default function AddPersonPanel({ open, editPersonId, onClose, onSaved }:
                 <input
                   type="radio"
                   name="gender"
-                  id={i === 0 ? "add-gender" : undefined}
                   className="sr-only"
                   checked={form.gender === value}
                   onChange={() => set({ gender: value })}
@@ -351,7 +363,6 @@ export default function AddPersonPanel({ open, editPersonId, onClose, onSaved }:
               </label>
             ))}
           </div>
-          <FieldError id="add-gender-error" message={show("gender") ? errors.gender : undefined} />
         </fieldset>
 
         {!editing && (
@@ -398,29 +409,18 @@ export default function AddPersonPanel({ open, editPersonId, onClose, onSaved }:
             {form.relKind === "child" ? "Parents" : "Marries"}{" "}
             <span aria-hidden className="text-accent">*</span>
           </label>
-          <select
+          <Combobox
+            key={form.relKind}
             id="add-rel-target"
             className={inputCls}
+            options={relOptions}
             value={form.relTarget}
-            onChange={(e) => set({ relTarget: e.target.value })}
+            onChange={(relTarget) => set({ relTarget })}
             onBlur={blur("relTarget")}
-            aria-required
-            aria-invalid={show("relTarget")}
-            aria-describedby="add-rel-target-error"
-          >
-            <option value="">{form.relKind === "child" ? "Choose a couple…" : "Choose a member…"}</option>
-            {form.relKind === "child"
-              ? unions.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {peopleById.get(u.partners[0])?.name} & {peopleById.get(u.partners[1])?.name}
-                  </option>
-                ))
-              : singles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} (b. {p.birthYear})
-                  </option>
-                ))}
-          </select>
+            placeholder={form.relKind === "child" ? "Search for a couple…" : "Search for a member…"}
+            invalid={show("relTarget")}
+            describedBy="add-rel-target-error"
+          />
           <FieldError id="add-rel-target-error" message={show("relTarget") ? errors.relTarget : undefined} />
         </div>
         )}

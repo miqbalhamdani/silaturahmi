@@ -17,7 +17,7 @@ import {
   uploadPhotoAction,
 } from "@/lib/actions/family";
 import AddPersonPanel from "./AddPersonPanel";
-import Canvas, { applyZoom, fitView, type View } from "./Canvas";
+import Canvas, { applyZoom, firstGenerationView, fitView, type View } from "./Canvas";
 import DetailPanel from "./DetailPanel";
 import MobileBar from "./MobileBar";
 import Toolbar, { type FamilyStats } from "./Toolbar";
@@ -141,12 +141,13 @@ export default function FamilyTreeApp({
     setView(next);
   }, []);
 
-  // frame the whole tree once on mount — later layout changes keep the viewport
+  // open on generation 1 once on mount — later layout changes keep the viewport.
+  // "Fit tree to view" still frames everyone.
   useEffect(() => {
     const el = viewportRef.current;
     if (el && !didInitialFit.current) {
       didInitialFit.current = true;
-      setView(fitView(layout.bounds, el.clientWidth, el.clientHeight));
+      setView(firstGenerationView(layout, el.clientWidth, el.clientHeight));
     }
   }, [layout]);
 
